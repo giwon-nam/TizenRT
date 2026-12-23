@@ -40,3 +40,11 @@ test4 | Scan + BLE Write(w/o Resp) | `ble_tester test4`
 test5 | Scan + BLE Write(w/ Resp) | `ble_tester test5`
 test6 | Adv(balanced) + BLE Write(w/o Resp) | `ble_tester test6`
 test7 | Adv(balanced) + BLE Write(w/ Resp) | `ble_tester test7`
+
+### 3. Single-board API regression
+   - `ble_tester regress`
+   - Calls the BLE Manager APIs used by ble_tester / ble_rmc / ble_perfs that need no peer
+     (init, version, mac, bond list, adv data/resp/type/interval, start/stop adv, whitelist,
+     scan start/stop, multi adv) with the same argument forms, and prints one line per call:
+     `ble_tester regress: <api>: SUCCESS|FAIL (<ret>)`, ending with `==== regress done: <N> fail ====`.
+   - Run it on every new board port or common-layer (ble_manager / blemgr) change.

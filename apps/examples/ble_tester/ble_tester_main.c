@@ -682,6 +682,85 @@ static void *_ble_server_process(void *val)
 	return NULL;
 }
 
+/*
+ * regress: call the single-board BLE Manager APIs with the argument forms
+ * used by ble_tester / ble_rmc / ble_perfs, and print one result per call.
+ */
+static int g_regress_fail;
+
+static void ble_regress_check(const char *name, ble_result_e ret)
+{
+	if (ret != BLE_MANAGER_SUCCESS) {
+		g_regress_fail++;
+	}
+	printf("ble_tester regress: %s: %s (%d)\n", name, ret == BLE_MANAGER_SUCCESS ? "SUCCESS" : "FAIL", ret);
+}
+
+static int ble_tester_regress(void)
+{
+	ble_result_e ret;
+	ble_data data[1] = { 0, };
+	uint8_t version[3] = { 0, };
+	uint8_t mac[BLE_BD_ADDR_MAX_LEN] = { 0, };
+	ble_bonded_device_list dev_list[BLE_MAX_BONDED_DEVICE] = { 0, };
+	uint16_t dev_count = 0;
+	ble_addr addr = { { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66 }, BLE_ADDR_TYPE_PUBLIC };
+	ble_addr addr_list[10] = { 0, };
+	ble_scan_filter filter = { 0, };
+	uint32_t adv_interval[2] = { 32, 32 };
+	uint8_t adv_addr[BLE_BD_ADDR_MAX_LEN] = { 0xc0, 0x11, 0x22, 0x33, 0x44, 0x55 };
+	uint8_t adv_handle = 0;
+
+	g_regress_fail = 0;
+	printf("=== Test Results ===\n");
+
+	ret = ble_manager_init(&server_config);
+	if (ret == BLE_MANAGER_ALREADY_WORKING) {
+		ret = BLE_MANAGER_SUCCESS;
+	}
+	ble_regress_check("manager_init(config)", ret);
+
+	ble_regress_check("manager_get_version", ble_manager_get_version(version));
+	ble_regress_check("manager_get_mac_addr", ble_manager_get_mac_addr(mac));
+	ble_regress_check("manager_get_bonded_device", ble_manager_get_bonded_device(dev_list, &dev_count));
+	ble_regress_check("manager_delete_bonded_all", ble_manager_delete_bonded_all());
+
+	data->data = g_adv_raw;
+	data->length = sizeof(g_adv_raw);
+	ble_regress_check("server_set_adv_data", ble_server_set_adv_data(data));
+	data->data = g_adv_resp;
+	data->length = sizeof(g_adv_resp);
+	ble_regress_check("server_set_adv_resp", ble_server_set_adv_resp(data));
+	ble_regress_check("server_set_adv_type(NONCONN_IND, addr)", ble_server_set_adv_type(BLE_ADV_TYPE_NONCONN_IND, &addr));
+	ble_regress_check("server_set_adv_type(IND, NULL)", ble_server_set_adv_type(BLE_ADV_TYPE_IND, NULL));
+	ble_regress_check("server_set_adv_interval", ble_server_set_adv_interval(COMBO_TEST_ADV_INTERVAL_PERFORMANCE));
+	ble_regress_check("server_start_adv", ble_server_start_adv());
+	ble_regress_check("server_stop_adv", ble_server_stop_adv());
+
+	ble_regress_check("scan_whitelist_add", ble_scan_whitelist_add(&addr));
+	ble_regress_check("scan_whitelist_list", ble_scan_whitelist_list(addr_list, 10) == 1 ? BLE_MANAGER_SUCCESS : BLE_MANAGER_FAIL);
+	ble_regress_check("scan_whitelist_delete", ble_scan_whitelist_delete(&addr));
+	ble_regress_check("scan_whitelist_clear_all", ble_scan_whitelist_clear_all());
+
+	memcpy(&(filter.raw_data), ble_filter, sizeof(ble_filter));
+	filter.raw_data_length = sizeof(ble_filter);
+	filter.scan_duration = 1000;
+	scan_config.device_scanned_cb = ble_device_scanned_cb_with_filter;
+	ble_regress_check("client_start_scan(filter)", ble_client_start_scan(&filter, &scan_config));
+	usleep(200 * 1000);
+	ble_regress_check("client_stop_scan", ble_client_stop_scan());
+
+	ble_regress_check("server_create_multi_adv", ble_server_create_multi_adv(0x13, adv_interval, 1, adv_addr, &adv_handle));
+	ble_regress_check("server_set_multi_adv_data", ble_server_set_multi_adv_data(adv_handle, sizeof(g_adv_raw), g_adv_raw));
+	ble_regress_check("server_set_multi_resp_data", ble_server_set_multi_resp_data(adv_handle, sizeof(g_adv_resp), g_adv_resp));
+	ble_regress_check("server_start_multi_adv", ble_server_start_multi_adv(adv_handle));
+	ble_regress_check("server_stop_multi_adv", ble_server_stop_multi_adv(adv_handle));
+	ble_regress_check("server_delete_multi_adv", ble_server_delete_multi_adv(adv_handle));
+
+	printf("==== regress done: %d fail ====\n", g_regress_fail);
+	return g_regress_fail;
+}
+
 /****************************************************************************
  * ble_tester_main
  ****************************************************************************/
@@ -776,6 +855,9 @@ int ble_tester_main(int argc, char *argv[])
 			}
 			pthread_detach(pid);
 			
+		} else if (strncmp(argv[1], "regress", 8) == 0) {
+			is_ble_init = 1;
+			ble_tester_regress();
 		} else if (strncmp(argv[1], "set", 4) == 0) {
 			/*
 			set packet size and count
